@@ -25,7 +25,7 @@ Because each accessor reads from a module, your module must declare a dependency
 @DependsOn(PlayerListModule::class, GameStateModule::class)
 class MyModule : GameModule() {
 
-    override fun initialize(parent: ModuleHolder, eventNode: EventNode<Event>) {
+    override suspend fun initialize(parent: ModuleHolder, eventNode: EventNode<Event>) {
         eventNode.addListener(SomeEvent::class.java) {
             if (state == GameState.INGAME) {
                 players.forEach { it.sendMessage(Component.text("Hello!")) }

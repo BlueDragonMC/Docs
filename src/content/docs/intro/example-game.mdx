@@ -40,7 +40,7 @@ Here is an example main class from our ExampleGame project:
 ```kotlin
 class ExampleGame(data: GameData) : Game(data) {
 
-    override fun initialize() {
+    override suspend fun initialize() {
         use(VoidDeathModule(threshold = 0.0))
         use(CountdownModule(threshold = 2, countdownSeconds = 5))
         use(MyModule()) { myModuleInstance ->
@@ -58,7 +58,7 @@ class ExampleGame(data: GameData) : Game(data) {
     @DependsOn(WinModule::class)
     class MyModule : GameModule() {
 
-        override fun initialize(parent: ModuleHolder, eventNode: EventNode<Event>) {
+        override suspend fun initialize(parent: ModuleHolder, eventNode: EventNode<Event>) {
             eventNode.addListener(PlayerSpawnEvent::class.java) { event ->
                 event.player.sendMessage(Component.text("Hello, world!", NamedTextColor.AQUA))
             }
@@ -94,7 +94,7 @@ The game mode can be any arbitrary string. The Game implementation can use the g
 ### The `initialize` method
 
 ```kotlin
-override fun initialize() {
+override suspend fun initialize() {
         use(VoidDeathModule(threshold = 0.0))
         use(CountdownModule(threshold = 2, countdownSeconds = 5))
         ...
@@ -141,7 +141,7 @@ Loading maps, just like everything else, is delegated to a module.
 @DependsOn(WinModule::class)
 class MyModule : GameModule() {
 
-    override fun initialize(parent: Game, eventNode: EventNode<Event>) {
+    override suspend fun initialize(parent: Game, eventNode: EventNode<Event>) {
         eventNode.addListener(PlayerSpawnEvent::class.java) { event ->
             event.player.sendMessage(Component.text("Hello, world!", NamedTextColor.AQUA))
         }
@@ -175,6 +175,49 @@ _The only exception to this is the ServerTickMonitorEvent. See [the source code]
 When a module is unregistered (typically after the game ends), each of its modules get unregistered.
 At this point, the module's `deinitialize` method will be invoked.
 This is one final time to do any cleanup, like closing file handles or database connections or reverting any non-scoped changes.
+
+#### Coroutines and Threading
+
+Note that the `initialize` function is a suspend function. Statements in that function will run on the tick thread by default.
+If you need to do any blocking work, like reading files or sending network requests, switch to an I/O thread like this:
+
+```kotlin
+override suspend fun initialize(parent: Game, eventNode: EventNode<Event>) {
+    // On the tick thread here
+
+    withContext(Dispatchers.IO) { // <- withContext suspends execution of this function and
+                                  // switches threads to execute the block
+        // On an I/O thread in here
+    }
+    // <- Right here, we resume on the tick thread
+
+    // Back on the tick thread
+}
+```
+
+Most Minestom operations should be run from the tick thread, like sending packets and getting and setting blocks in an instance.
+
+If you're every inside a coroutine that's running on a background thread, and you need to switch to the tick thread momentarily,
+you can use the `TickDispatcher`:
+
+```kotlin
+suspend fun example(player: Player) {
+    launch {
+        // Asynchronous task
+        val result = calculateOneMillionDigitsOfPi()
+
+        // Go back to the tick thread to do something with an entity or instance
+        withContext(TickDispatcher) { // <- withContext suspends execution on the background thread
+            // In here, we're on the tick thread
+            player.sendMessage(Component.text("Long, heavy computation: $result"))
+        }
+        // <- We resume here after withContext
+        // Here, we're back on a background thread
+    }
+}
+```
+
+Switching to TickDispatcher requires you to wait until the next tick starts, which could be up to 50ms wall-clock time.
 
 ## Further Reading
 
